@@ -12,6 +12,7 @@
 :root{
   --bg:#e9eef1; --panel:#ffffff; --ink:#13212b; --muted:#566874; --line:#d3dce2; --accent:#1d6a86; --accent-soft:#dcecf2;
   --warn:#b3261e; --warn-bg:#fbe9e7; --watch:#b35c00; --watch-bg:#fff1e0; --adv:#7a6200; --adv-bg:#fff8d6; --info:#1d6a86; --info-bg:#e3f0f5; --ok:#2e7d4f;
+  --cold:#2f6fb3; --cold-bg:#e4eef8; --snow:#6b54c4; --snow-bg:#ece8fb;
   --f-num:"Barlow Semi Condensed","Arial Narrow",system-ui,sans-serif;
   --f-body:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   color-scheme:light;
@@ -19,10 +20,12 @@
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
   --bg:#0d151b; --panel:#15212a; --ink:#e4edf2; --muted:#8ea2af; --line:#253541; --accent:#62b4d3; --accent-soft:#17323f;
   --warn:#ff8a80; --warn-bg:#3a1714; --watch:#ffb74d; --watch-bg:#3a2510; --adv:#e6cf5c; --adv-bg:#332c0e; --info:#62b4d3; --info-bg:#132c38; --ok:#6fcf97;
+  --cold:#7fb4e6; --cold-bg:#15263a; --snow:#b3a4ee; --snow-bg:#221c3a;
   color-scheme:dark;}}
 :root[data-theme="dark"]{
   --bg:#0d151b; --panel:#15212a; --ink:#e4edf2; --muted:#8ea2af; --line:#253541; --accent:#62b4d3; --accent-soft:#17323f;
   --warn:#ff8a80; --warn-bg:#3a1714; --watch:#ffb74d; --watch-bg:#3a2510; --adv:#e6cf5c; --adv-bg:#332c0e; --info:#62b4d3; --info-bg:#132c38; --ok:#6fcf97;
+  --cold:#7fb4e6; --cold-bg:#15263a; --snow:#b3a4ee; --snow-bg:#221c3a;
   color-scheme:dark;}
 *{box-sizing:border-box}
 html{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -96,6 +99,12 @@ summary{cursor:pointer;font-weight:600;color:var(--accent)}
 .days{grid-auto-columns:minmax(96px,1fr)}
 .hour .hl{font:700 1.25rem/1 var(--f-num);font-variant-numeric:tabular-nums;white-space:nowrap}
 .hour .hl .lo{color:var(--muted);font-weight:600}
+.hour.sev-storm{background:var(--warn-bg);border-color:var(--warn)}
+.hour.sev-ice,.hour.sev-snow{background:var(--snow-bg);border-color:var(--snow)}
+.hour.sev-freeze{background:var(--cold-bg);border-color:var(--cold)}
+.hour.sev-wind{background:var(--watch-bg);border-color:var(--watch)}
+.hour .tag{font-size:.62rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:1px 8px;border-radius:999px;color:var(--panel)}
+.sev-storm .tag{background:var(--warn)} .sev-ice .tag,.sev-snow .tag{background:var(--snow)} .sev-freeze .tag{background:var(--cold)} .sev-wind .tag{background:var(--watch)}
 .tablewrap{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:.88rem}
 th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
@@ -509,6 +518,20 @@ function wIcon(code, day){
   if(code==1) return day?"🌤️":"🌙";
   return day?"☀️":"🌙";
 }
+function severity(code, temp, windy){
+  if(code!=null && code>=95) return {c:"sev-storm", t:"Storm"};
+  if([56,57,66,67].includes(code)) return {c:"sev-ice", t:"Ice"};
+  if([71,73,75,77,85,86].includes(code)) return {c:"sev-snow", t:"Snow"};
+  if(temp!=null && temp<=32) return {c:"sev-freeze", t:"Freeze"};
+  if(windy) return {c:"sev-wind", t:"Windy"};
+  return null;
+}
+function applySev(cell, sev){
+  if(!sev) return;
+  cell.classList.add(sev.c);
+  const tag=document.createElement("div"); tag.className="tag"; tag.textContent=sev.t;
+  cell.prepend(tag);
+}
 function renderHourly(m){
   const box=$("hours"); box.textContent="";
   if(!m||!m.hourly||!m.hourly.temperature_2m){ const d=document.createElement("div"); d.className="note"; d.textContent="Hourly forecast unavailable right now."; box.append(d); return; }
@@ -523,7 +546,9 @@ function renderHourly(m){
     const ht=document.createElement("div"); ht.className="ht"; ht.textContent=fmt(H.temperature_2m[k])+"°";
     const pp=document.createElement("div"); pp.className="pp"; const p=H.precipitation_probability?H.precipitation_probability[k]:null; pp.textContent=(p!=null&&p>=5)?("💧 "+p+"%"):"";
     const hw=document.createElement("div"); hw.className="hw"; hw.textContent=fmt(H.wind_speed_10m[k])+" "+compass(H.wind_direction_10m[k]);
-    cell.append(hr,ic,ht,pp,hw); box.append(cell);
+    cell.append(hr,ic,ht,pp,hw);
+    applySev(cell, severity(H.weather_code[k], H.temperature_2m[k], H.wind_speed_10m[k]>=25));
+    box.append(cell);
   }
 }
 function renderDaily(m){
@@ -541,7 +566,10 @@ function renderDaily(m){
     const lo=document.createElement("span"); lo.className="lo"; lo.textContent=" / "+fmt(D.temperature_2m_min[k])+"°"; hl.append(lo);
     const pp=document.createElement("div"); pp.className="pp"; const p=D.precipitation_probability_max?D.precipitation_probability_max[k]:null; pp.textContent=(p!=null&&p>=5)?("💧 "+p+"%"):"";
     const hw=document.createElement("div"); hw.className="hw"; hw.textContent=fmt(D.wind_speed_10m_max[k])+" "+compass(D.wind_direction_10m_dominant?D.wind_direction_10m_dominant[k]:null);
-    cell.append(hr,ic,hl,pp,hw); box.append(cell);
+    cell.append(hr,ic,hl,pp,hw);
+    const gust=D.wind_gusts_10m_max?D.wind_gusts_10m_max[k]:null;
+    applySev(cell, severity(D.weather_code[k], D.temperature_2m_max[k], gust!=null&&gust>=35));
+    box.append(cell);
   }
 }
 
