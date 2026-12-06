@@ -105,6 +105,9 @@ summary{cursor:pointer;font-weight:600;color:var(--accent)}
 .hour.sev-wind{background:var(--watch-bg);border-color:var(--watch)}
 .hour .tag{font-size:.62rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;padding:1px 8px;border-radius:999px;color:var(--panel)}
 .sev-storm .tag{background:var(--warn)} .sev-ice .tag,.sev-snow .tag{background:var(--snow)} .sev-freeze .tag{background:var(--cold)} .sev-wind .tag{background:var(--watch)}
+.hour .sn{font-size:.74rem;font-weight:700;color:var(--cold);white-space:nowrap}
+.hour .sun{font-size:.68rem;color:var(--muted);white-space:nowrap;letter-spacing:.01em}
+.suncard .big{font:700 1.5rem/1.15 var(--f-num);font-variant-numeric:tabular-nums}
 .tablewrap{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:.88rem}
 th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
@@ -216,6 +219,12 @@ input[type=password],input[type=text]{font:14px var(--f-body);color:var(--ink);b
       <div class="sub" id="rate-sub">&nbsp;</div>
       <div class="src" id="rate-src">&nbsp;</div>
     </div>
+    <div class="card suncard">
+      <div class="label">Sunrise &amp; sunset</div>
+      <div class="big" id="sun">—</div>
+      <div class="sub" id="sun-sub">&nbsp;</div>
+      <div class="src">Astronomical times for your location</div>
+    </div>
   </div>
   <div class="panel" id="fc"><div class="label">NWS forecast</div><div id="fc-body" class="sub">Loading…</div></div>
 </section>
@@ -253,6 +262,17 @@ input[type=password],input[type=text]{font:14px var(--f-body);color:var(--ink);b
     </div>
     <p class="note" id="rain-note"></p>
   </div>
+</section>
+
+<section aria-labelledby="h-snow">
+  <h2 id="h-snow">Snowfall totals</h2>
+  <div class="rain">
+    <div class="card"><div class="label">Last 12 hours</div><div class="big" id="s12">—</div></div>
+    <div class="card"><div class="label">Last 24 hours</div><div class="big" id="s24">—</div></div>
+    <div class="card"><div class="label">Last 48 hours</div><div class="big" id="s48">—</div></div>
+    <div class="card"><div class="label">Last 72 hours</div><div class="big" id="s72">—</div></div>
+  </div>
+  <p class="note" id="snow-note"></p>
 </section>
 
 <section aria-labelledby="h-st">
@@ -349,7 +369,7 @@ async function getJSON(url){
 async function loadModel(){
   const u="https://api.open-meteo.com/v1/forecast?latitude="+HOME.lat+"&longitude="+HOME.lon+
     "&current=temperature_2m,relative_humidity_2m,dew_point_2m,apparent_temperature,precipitation,weather_code,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m,uv_index,shortwave_radiation,cape"+
-    "&hourly=pressure_msl,precipitation,temperature_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m,wind_direction_10m,is_day&daily=uv_index_max,weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant&past_days=3&forecast_days=6"+
+    "&hourly=pressure_msl,precipitation,snowfall,temperature_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m,wind_direction_10m,is_day&daily=uv_index_max,weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,snowfall_sum,sunrise,sunset,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant&past_days=3&forecast_days=6"+
     "&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=America%2FDetroit&timeformat=unixtime&models=gfs_seamless";
   try{ const j=await getJSON(u); mark("Open-Meteo model (your exact spot)", true); return j; }
   catch(e){ mark("Open-Meteo model (your exact spot)", false, e.message); return null; }
@@ -501,6 +521,8 @@ function blend(stations){
 /* ---------- Rendering ---------- */
 const WMO={0:"Clear",1:"Mostly clear",2:"Partly cloudy",3:"Overcast",45:"Fog",48:"Freezing fog",51:"Light drizzle",53:"Drizzle",55:"Heavy drizzle",56:"Freezing drizzle",57:"Freezing drizzle",61:"Light rain",63:"Rain",65:"Heavy rain",66:"Freezing rain",67:"Freezing rain",71:"Light snow",73:"Snow",75:"Heavy snow",77:"Snow grains",80:"Rain showers",81:"Rain showers",82:"Violent rain showers",85:"Snow showers",86:"Heavy snow showers",95:"Thunderstorm",96:"Thunderstorm with hail",99:"Thunderstorm with heavy hail"};
 const hPa2in = h => h==null?null:h*0.0295300;
+const snowIn = (v, unit) => v==null ? null : (unit && /cm/i.test(unit) ? v/2.54 : v);
+const hmShort = ms => new Date(ms).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit",timeZone:TZ}).replace(" AM","a").replace(" PM","p");
 function uvWord(u){ if(u==null) return ""; return u<3?"Low":u<6?"Moderate":u<8?"High":u<11?"Very high":"Extreme"; }
 function bigHTML(id, val, unit){ const el=$(id); el.textContent=val; if(unit&&val!=="—"){ const s=document.createElement("small"); s.textContent=unit; el.append(s);} }
 function wIcon(code, day){
@@ -555,6 +577,7 @@ function renderDaily(m){
   const box=$("days"); box.textContent="";
   const D=m&&m.daily;
   if(!D||!D.temperature_2m_max){ const d=document.createElement("div"); d.className="note"; d.textContent="Daily forecast unavailable right now."; box.append(d); return; }
+  const snU=m.daily_units&&m.daily_units.snowfall_sum;
   const today=localDate(Date.now()); let start=D.time.findIndex(t=>localDate(t*1000)>=today); if(start<0) start=0;
   for(let k=start;k<start+5 && k<D.time.length;k++){
     const t=D.time[k]*1000, isToday=(localDate(t)===today);
@@ -565,12 +588,32 @@ function renderDaily(m){
     hl.append(document.createTextNode(fmt(D.temperature_2m_max[k])+"°"));
     const lo=document.createElement("span"); lo.className="lo"; lo.textContent=" / "+fmt(D.temperature_2m_min[k])+"°"; hl.append(lo);
     const pp=document.createElement("div"); pp.className="pp"; const p=D.precipitation_probability_max?D.precipitation_probability_max[k]:null; pp.textContent=(p!=null&&p>=5)?("💧 "+p+"%"):"";
-    const hw=document.createElement("div"); hw.className="hw"; hw.textContent=fmt(D.wind_speed_10m_max[k])+" "+compass(D.wind_direction_10m_dominant?D.wind_direction_10m_dominant[k]:null);
-    cell.append(hr,ic,hl,pp,hw);
+    cell.append(hr,ic,hl,pp);
+    const snv=snowIn(D.snowfall_sum?D.snowfall_sum[k]:null, snU);
+    if(snv!=null && snv>=0.1){ const sn=document.createElement("div"); sn.className="sn"; sn.textContent="❄ "+fmt(snv,1)+'"'; cell.append(sn); }
+    const hw=document.createElement("div"); hw.className="hw"; hw.textContent=fmt(D.wind_speed_10m_max[k])+" "+compass(D.wind_direction_10m_dominant?D.wind_direction_10m_dominant[k]:null); cell.append(hw);
+    if(D.sunrise&&D.sunset){ const su=document.createElement("div"); su.className="sun"; su.textContent="↑"+hmShort(D.sunrise[k]*1000)+" ↓"+hmShort(D.sunset[k]*1000); cell.append(su); }
     const gust=D.wind_gusts_10m_max?D.wind_gusts_10m_max[k]:null;
     applySev(cell, severity(D.weather_code[k], D.temperature_2m_max[k], gust!=null&&gust>=35));
     box.append(cell);
   }
+  // Today's sun card
+  if(D.sunrise&&D.sunset){
+    const rise=D.sunrise[start]*1000, setT=D.sunset[start]*1000;
+    $("sun").textContent="↑ "+timeFmt(rise);
+    const mins=Math.round((setT-rise)/60000), dl=Math.floor(mins/60)+"h "+(mins%60)+"m";
+    set("sun-sub","↓ "+timeFmt(setT)+" · "+dl+" of daylight");
+  }
+}
+function renderSnow(m){
+  const now=Date.now()/1000; let sums=null;
+  if(m&&m.hourly&&m.hourly.snowfall){
+    const U=m.hourly_units&&m.hourly_units.snowfall; sums={};
+    for(const h of WINDOWS){ let s=0; m.hourly.time.forEach((t,i)=>{ if(t>now-h*3600&&t<=now){ const v=snowIn(m.hourly.snowfall[i],U); if(v) s+=v; } }); sums[h]=s; }
+  }
+  for(const h of WINDOWS) bigHTML("s"+h, sums?fmt(sums[h],1):"—", sums?"in":"");
+  const any=sums&&WINDOWS.some(h=>sums[h]>=0.05);
+  set("snow-note", sums ? (any?"New snowfall from the weather model for your location.":"No snow in the last 72 hours. Totals fill in here when it snows.") : "Snowfall data unavailable right now.");
 }
 
 function alertClass(ev){ ev=ev.toLowerCase(); return /warning/.test(ev)?"warning":/watch/.test(ev)?"watch":/advisory/.test(ev)?"advisory":"statement"; }
@@ -763,7 +806,7 @@ async function refresh(){
     if(!key) mark("Weather Underground neighbor stations", null, "add your API key below to use them");
     const b=wu?blend(wu):null;
     renderAlerts(alerts); renderOutlook(spc); renderWeek(fc);
-    renderNow(m,b,thunder,spc,alerts); renderHourly(m); renderDaily(m); renderRain(m,radar,b); renderStations(wu,b); renderForecast(fc);
+    renderNow(m,b,thunder,spc,alerts); renderHourly(m); renderDaily(m); renderRain(m,radar,b); renderSnow(m); renderStations(wu,b); renderForecast(fc);
     const mode=$("mode");
     mode.textContent=b?"Live: "+b.n+" neighbor station"+(b.n>1?"s":"")+" + NWS":"Model + radar + NWS";
     set("updated", timeFmt(Date.now()));
