@@ -93,6 +93,9 @@ summary{cursor:pointer;font-weight:600;color:var(--accent)}
 .hour .ht{font:700 1.7rem/1 var(--f-num);font-variant-numeric:tabular-nums}
 .hour .pp{font-size:.74rem;font-weight:600;color:var(--accent);min-height:1.1em}
 .hour .hw{font-size:.72rem;color:var(--muted);white-space:nowrap}
+.days{grid-auto-columns:minmax(96px,1fr)}
+.hour .hl{font:700 1.25rem/1 var(--f-num);font-variant-numeric:tabular-nums;white-space:nowrap}
+.hour .hl .lo{color:var(--muted);font-weight:600}
 .tablewrap{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:.88rem}
 th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
@@ -216,6 +219,14 @@ input[type=password],input[type=text]{font:14px var(--f-body);color:var(--ink);b
   </div>
 </section>
 
+<section aria-labelledby="h-daily">
+  <h2 id="h-daily">Next 5 days</h2>
+  <div class="panel">
+    <div class="hours days" id="days"><div class="note">Loading…</div></div>
+    <p class="note">Daily outlook from the weather model. Each day shows the high and low, chance of precipitation and the strongest wind.</p>
+  </div>
+</section>
+
 <section aria-labelledby="h-rain">
   <h2 id="h-rain">Rainfall totals</h2>
   <div class="rain">
@@ -329,7 +340,7 @@ async function getJSON(url){
 async function loadModel(){
   const u="https://api.open-meteo.com/v1/forecast?latitude="+HOME.lat+"&longitude="+HOME.lon+
     "&current=temperature_2m,relative_humidity_2m,dew_point_2m,apparent_temperature,precipitation,weather_code,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m,uv_index,shortwave_radiation,cape"+
-    "&hourly=pressure_msl,precipitation,temperature_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m,wind_direction_10m,is_day&daily=uv_index_max&past_days=3&forecast_days=2"+
+    "&hourly=pressure_msl,precipitation,temperature_2m,apparent_temperature,precipitation_probability,weather_code,wind_speed_10m,wind_direction_10m,is_day&daily=uv_index_max,weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant&past_days=3&forecast_days=6"+
     "&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=America%2FDetroit&timeformat=unixtime&models=gfs_seamless";
   try{ const j=await getJSON(u); mark("Open-Meteo model (your exact spot)", true); return j; }
   catch(e){ mark("Open-Meteo model (your exact spot)", false, e.message); return null; }
@@ -513,6 +524,24 @@ function renderHourly(m){
     const pp=document.createElement("div"); pp.className="pp"; const p=H.precipitation_probability?H.precipitation_probability[k]:null; pp.textContent=(p!=null&&p>=5)?("💧 "+p+"%"):"";
     const hw=document.createElement("div"); hw.className="hw"; hw.textContent=fmt(H.wind_speed_10m[k])+" "+compass(H.wind_direction_10m[k]);
     cell.append(hr,ic,ht,pp,hw); box.append(cell);
+  }
+}
+function renderDaily(m){
+  const box=$("days"); box.textContent="";
+  const D=m&&m.daily;
+  if(!D||!D.temperature_2m_max){ const d=document.createElement("div"); d.className="note"; d.textContent="Daily forecast unavailable right now."; box.append(d); return; }
+  const today=localDate(Date.now()); let start=D.time.findIndex(t=>localDate(t*1000)>=today); if(start<0) start=0;
+  for(let k=start;k<start+5 && k<D.time.length;k++){
+    const t=D.time[k]*1000, isToday=(localDate(t)===today);
+    const cell=document.createElement("div"); cell.className="hour"+(isToday?" now":"");
+    const hr=document.createElement("div"); hr.className="hr"; hr.textContent=isToday?"Today":new Date(t).toLocaleDateString("en-US",{weekday:"short",timeZone:TZ});
+    const ic=document.createElement("div"); ic.className="ic"; ic.textContent=wIcon(D.weather_code[k],1); ic.title=WMO[D.weather_code[k]]||"";
+    const hl=document.createElement("div"); hl.className="hl";
+    hl.append(document.createTextNode(fmt(D.temperature_2m_max[k])+"°"));
+    const lo=document.createElement("span"); lo.className="lo"; lo.textContent=" / "+fmt(D.temperature_2m_min[k])+"°"; hl.append(lo);
+    const pp=document.createElement("div"); pp.className="pp"; const p=D.precipitation_probability_max?D.precipitation_probability_max[k]:null; pp.textContent=(p!=null&&p>=5)?("💧 "+p+"%"):"";
+    const hw=document.createElement("div"); hw.className="hw"; hw.textContent=fmt(D.wind_speed_10m_max[k])+" "+compass(D.wind_direction_10m_dominant?D.wind_direction_10m_dominant[k]:null);
+    cell.append(hr,ic,hl,pp,hw); box.append(cell);
   }
 }
 
@@ -706,7 +735,7 @@ async function refresh(){
     if(!key) mark("Weather Underground neighbor stations", null, "add your API key below to use them");
     const b=wu?blend(wu):null;
     renderAlerts(alerts); renderOutlook(spc); renderWeek(fc);
-    renderNow(m,b,thunder,spc,alerts); renderHourly(m); renderRain(m,radar,b); renderStations(wu,b); renderForecast(fc);
+    renderNow(m,b,thunder,spc,alerts); renderHourly(m); renderDaily(m); renderRain(m,radar,b); renderStations(wu,b); renderForecast(fc);
     const mode=$("mode");
     mode.textContent=b?"Live: "+b.n+" neighbor station"+(b.n>1?"s":"")+" + NWS":"Model + radar + NWS";
     set("updated", timeFmt(Date.now()));
